@@ -38,7 +38,7 @@ List every moving thing on the page before changing anything. Include the ones t
 
 | Class | What it is | Under reduce | Examples |
 |---|---|---|---|
-| **Remove** | Decorative or idle motion the user didn't cause; large travel, zoom, spin, parallax, pointer-follow | Stop it. Hold a good-looking still frame | Models rotating forever, idle rip/noise, ticket swinging with the pointer or wind, hero zoom-and-rise, parallax layers |
+| **Remove** | Decorative or idle motion the user didn't cause; large travel, zoom, spin, parallax; decorative reactions to mouse movement | Stop it. Hold a good-looking still frame | Models rotating forever, idle rip/noise, ticket swinging with the pointer or wind, CD tilting toward the cursor, cursor parallax, magnetic buttons, hero zoom-and-rise, parallax layers |
 | **Make instant** | Interactions whose animation is complex or flickers | Cut straight to the end state | Window/pane hover reveals, flicker or glitch transitions, multi-stage hover choreography |
 | **Shorten** | Animations that look broken when instant or removed | Keep, but faster (≈100–200 ms) and with travel dropped to a fade where possible | A looping strip/marquee section, slides that become jarring cuts, state changes that need continuity to be understood |
 | **Keep** | Motion that follows the user's own input 1:1 or smooths it | Unchanged | Smooth scroll, scroll damping/lerp, framing that tracks the scroll position, dragging an object, opacity fades |
@@ -48,6 +48,7 @@ Rules of thumb:
 - **Remove travel, not easing.** Distance, scale, rotation and parallax trigger vestibular discomfort. Easing, damping and short opacity fades don't. Setting a lerp to 1 or a duration to 0 keeps the travel and only makes it jerky.
 - **Smooth scroll stays on.** Never let Lenis (or any smoother) disable itself under reduced motion. Programmatic glides across the page (anchor links, `scrollTo`) may jump, since a long scripted glide is travel.
 - **Things the user drives stay alive.** Dragging still rotates; scrolling still advances a scroll-scrubbed scene. What goes is the extra motion layered on top.
+- **Moving the mouse is not driving.** Someone moving the cursor to read or reach a button didn't ask the scene to move. Decorative mouse-move reactions (tilt, cursor parallax, look-at, magnetic pull, followers) are removed, even subtle ones; they react to every small movement and are hard to ignore. Keep only feedback that tells the user what's interactive (a hover state on the thing under the cursor), and make that instant.
 - **When unsure between "instant" and "shorten"**, try instant; if it reads as a glitch or a lost frame, shorten instead.
 - **Opacity fades are allowed** unless they flicker or loop.
 
@@ -66,7 +67,7 @@ For each **Remove** / **Make instant** / **Shorten** item, apply the gate where 
 
 - CSS: role token or a `motion-reduce:` variant
 - JS timelines: duration/role from the motion module; drop the travel props (`y`, `scale`, `rotate`), keep `opacity`
-- WebGL: freeze the clock driving idle loops (use a `motionTime` that stops while `alive`/time still advances for scroll-driven state), zero pointer/wind influence, set entrance offsets (rise, zoom) to 0 on canvas copies too
+- WebGL: freeze the clock driving idle loops (use a `motionTime` that stops while `alive`/time still advances for scroll-driven state), zero pointer/wind influence (tilt, look-at, cursor parallax), not just its easing, set entrance offsets (rise, zoom) to 0 on canvas copies too
 - Scroll-linked values: keep the damping; zero only the travel amount
 
 Then check the cost: a frozen canvas still redraws every frame. If a still scene is expensive, skipping identical frames is a separate performance task, not part of reduced motion.
