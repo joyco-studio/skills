@@ -19,9 +19,9 @@ metadata:
 
 # Accessibility Audit
 
-Audit a running site and report what blocks the checklist. This skill **finds and classifies**; it fixes only what is unambiguous (markup, missing labels, skip link, focus fallbacks). Anything that changes how the site looks is a **design call**: report it with numbers and a suggested value, and let a person decide.
+Audit a running site and report what blocks the checklist. This skill **finds and classifies, and is report-only by default**: it changes no files. Fixing needs the user's approval after the report; even then, fix only what is unambiguous (markup, missing labels, skip link, focus fallbacks), in a branch, and mark an item fixed only after re-running its check against a build of that branch (a local production build or its preview), never against the original URL. Anything that changes how the site looks is a **design call**: report it with numbers and a suggested value, and let a person decide.
 
-Deterministic checks belong in CI, not here: `@joycostudio/eslint-plugin` (`joyco-studio/rules`, including `configs.a11y`) and its `templates/a11y` workflow (vnu + Playwright/axe). If the project doesn't have them, recommend adding them in the report.
+Deterministic checks belong in CI, not here: `@joycostudio/eslint-plugin` (`joyco-studio/rules`, with `withA11y` for the jsx-a11y rules) and its `templates/a11y` workflow (vnu + Playwright/axe). If the project doesn't have them, recommend adding them in the report.
 
 For reduced motion, follow the `reduced-motion` skill; this skill only checks the result.
 
@@ -30,13 +30,13 @@ For reduced motion, follow the `reduced-motion` skill; this skill only checks th
 ## Inputs
 
 - The URL (production or a Vercel preview) and the routes to cover. If routes aren't given, take them from the sitemap or the app router, and always include `/` and the 404 page.
-- The repo, read-only, to trace findings to source.
+- The repo, read-only during the audit, to trace findings to source.
 
 ## Step 1 — Static pass (source)
 
 Run these in parallel:
 
-- `eslint` with `joyco.configs.recommended` and jsx-a11y rules on (see the rules README for Next projects). Record reports; don't fix style warnings.
+- `eslint` with `joyco.withA11y([...yourConfigs, ...joyco.configs.recommended])`. Record reports; don't fix style warnings.
 - Grep for `outline-none` / `outline: none` without a `focus-visible` replacement, `<div onClick>`, icon-only buttons without `aria-label`, `<img>` without `alt`, decimal `width`/`height`.
 - Check there is a skip link as the first focusable element on every layout, targeting `<main id>`.
 - Check reduced motion is read through one motion module (`joyco/no-raw-reduced-motion`) and Lenis has `respectReducedMotion: false`.
@@ -75,7 +75,7 @@ With reduced motion emulated (and toggled **without reloading** to test liveness
 
 ## Report
 
-Lead with the checklist table, one row per item, status ✅ / 🔧 fixed / ⚠️ open:
+Lead with the checklist table, one row per item, status ✅ pass / ⚠️ open (🔧 fixed only in an approved fix pass, verified on the changed build):
 
 | Item | Status | Notes |
 |---|---|---|
@@ -89,4 +89,4 @@ Lead with the checklist table, one row per item, status ✅ / 🔧 fixed / ⚠�
 
 Then the findings, each with: where (route, element, width/scroll position), measured value vs required, class (**fix** / **design call** / **false positive**), and for design calls a suggested value and what it changes visually. Contrast fixes on brand surfaces (glass pills, headlines over scenes) are almost always design calls.
 
-End with what was not checked (real devices, screen readers, smoothness) and whether the project is missing the lint rules or CI template.
+Then ask which **fix** items to apply. End with what was not checked (real devices, screen readers, smoothness) and whether the project is missing the lint rules or CI template.
