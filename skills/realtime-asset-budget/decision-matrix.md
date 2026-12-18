@@ -98,6 +98,9 @@ Instances share UVs, so they share any lightmap. Options, cheapest first:
 
 ### 2.5 Lightmap encoding
 
+- Budget HDR per actual output format. A 2048² single-level lightmap can cost 4 MiB as BC6H or 32 MiB as RGBA16F. Test dark gradients after transcoding. A log RGB bake can keep the data in LDR blocks if its range covers the emitters. Decode before multiplying by intensity or fading the light.
+- Check the source row order, loader flip and final UV channel. Keep live reflections on metal and glass. During inspection, fade out lighting baked for the old location.
+
 - Lighting brighter than 1.0 clips in 8-bit. Bake with an exposure scale and multiply back (`lightMapIntensity`), or use an HDR-capable encoding. Check what the installed loaders support before choosing.
 - Set the color space to match how the bake was written: sRGB for an 8-bit display-referred PNG, linear for EXR/HDR. Check by eye against the reference render.
 - White light only? Store luminance in **one channel** and pack it (§4).
@@ -200,6 +203,12 @@ Put the most important grayscale signal in **G**: BC1 and ETC give green the mos
 
 Split the scene by **loading phase** first: a lean first-view set, then later chapters streamed. Then group inside each phase. Never atlas a first-screen texture with late content. For 2D sprite or UI atlases, the JOYCO [Atlas](https://hub.joyco.studio/toolbox/atlas) cropper packs them. For text, use MSDF ([msdfgen](https://hub.joyco.studio/toolbox/msdfgen)), not raster text textures.
 
+### 5.1 Loading phases
+
+Trace implicit loads from material constructors, scene warmup and copied maps. Separate an unseen reward from props visible in the first frame. For a visible prop try the phone color and normal pair at boot, then swap both together on inspection. Keep fine masks at their tested resolution. Deduplicate matching URLs, handle restored progress and verify that slow or failed upgrades leave the preview visible.
+
+For preview P, detail D and upgrade probability q, expected transfer is P + qD. Startup saves D − P, but a complete visit adds P and both tiers can stay resident. Check first-use upload cost and whether the old download actually blocked readiness.
+
 ---
 
 ## 6. Resolution from view distance
@@ -212,6 +221,8 @@ texture side ≈ surface size (m) × Pm / e  → round down to a power of two un
 ```
 
 Example: 1080 px buffer, fovY 45°, closest 1.5 m gives Pm ≈ 1080 / (2 · 1.5 · 0.414) ≈ 870 px/m. A 0.5 m prop with e = 0.7 needs ≈ 620, so **512** (or 1024 if it's hero). Anything above that is only ever seen as a mip.
+
+Check per-island footprints at the final drawing-buffer scale. A combined bake can inherit the low density of the light UVs and destroy a fine pattern even when the atlas is large. Compare both axes, prioritize the affected islands and measure what repacking takes away from neighbors. Repeat at phone resolution.
 
 Multipliers relative to the base color's density:
 
@@ -242,8 +253,8 @@ Multipliers relative to the base color's density:
 VRAM at 2048² with mips: **RGBA8 21.3 MiB · 8bpp 5.3 MiB · 4bpp 2.7 MiB**. Doubling the side quadruples it.
 
 - More than a handful of textures, or mobile in scope, means KTX2. VRAM is usually what kills mobile tabs.
-- Keep KTX2 dimensions powers of two (some transcode targets require it, and block formats need multiples of 4).
-- KTX2 stores its mips in the file, so the download grows by ⅓. Disable mips only for screen-aligned 1:1 textures (archetype I).
+- Check block alignment, mip completeness and actual target support before rounding to a power of two. A full 2D mip chain adds about a third to GPU payload. Measure the encoded download separately.
+- On material replacement compare the effective GLTFLoader normal scale and tangent path. Some versions invert Y for derivative tangents. Preserve that sign only where it applied. Check UV-covered cutout threshold crossings and the locations of collapsed triangles before attributing visible seams to compression.
 - Env maps: PMREM makes a render target. Share one, and size the source to what roughness actually shows.
 - Video textures are RGBA8 per frame, and so are canvas textures. Size them to the screen.
 
@@ -268,3 +279,42 @@ VRAM at 2048² with mips: **RGBA8 21.3 MiB · 8bpp 5.3 MiB · 4bpp 2.7 MiB**. Do
 - Pick the cheapest model that holds the look: Basic (baked) < Lambert < Phong/Toon < Standard < Physical. Use Physical only when clearcoat, transmission, sheen or iridescence actually show.
 - A single shared env map and a single light setup avoid variant explosions.
 - Warm the programs that remain at a lifecycle boundary. See [Xyz](https://hub.joyco.studio/toolbox/xyz) and the `three-best-practices` GPU invalidation rules.
+
+---
+
+## 10. Freeze what never changes
+
+Most of a scene never moves after load: architecture, set dressing, props, terrain. Three.js recomputes transforms (and, by default, shadow maps) every frame for all of it anyway. Sort every object by how it moves, then freeze what never does.
+
+| Motion | Examples | Treatment |
+|---|---|---|
+| **Never** (after placement) | rooms, furniture, scenery, static instances | freeze the local matrix; merge or flatten if possible; bake its shadows |
+| **On interaction** | doors, drawers, pickups, a configurator's swapped part | frozen by default; unfreeze while it animates, then freeze again |
+| **Always** | characters, physics bodies, camera rigs, particles, anything in a per-frame callback | leave on auto update; keep these few and shallow |
+
+### 10.1 Matrices
+
+What three does each frame (true as of r18x; check the installed `Object3D.updateMatrixWorld` and `WebGLRenderer.render`):
+
+- `renderer.render()` calls `scene.updateMatrixWorld()` while `scene.matrixWorldAutoUpdate` is true, and that visits **every node** in the graph.
+- On each node with `matrixAutoUpdate = true` (the default), it recomposes the local matrix from position, quaternion and scale. That marks the world matrix dirty, so it also multiplies by the parent's world matrix. This runs every frame on every node, moving or not.
+- With `matrixAutoUpdate = false`, the node skips the compose, and its world matrix only recomputes when an ancestor changed. A moving parent forces its children, so **freezing a child under a moving parent is still correct**. Freezing depends only on the node's *local* transform never changing.
+
+How to apply it:
+
+- Set `object.matrixAutoUpdate = false` on everything whose local transform never changes, then call `object.updateMatrix()` once, after its final placement. Without that call, the node keeps its old matrix.
+- After freezing, changing `position`, `rotation` or `scale` silently does nothing until `updateMatrix()` is called. Objects that move on interaction: set it back to `true` while animating, and call `updateMatrix()` before freezing again.
+- In React Three Fiber, `matrixAutoUpdate={false}` on the element, plus one `updateMatrix()` after props are applied (for example in `onUpdate`). Check the installed R3F version for exactly when props land.
+- The traversal still visits frozen nodes. **Fewer nodes is the bigger win**: flatten transform-only empties at export, apply transforms into the geometry of merged static meshes, and merge static chunks (§8). A glTF with 700 nodes, mostly static, is a flatten-and-merge candidate before it is a freeze candidate.
+- Advanced, only when a profile shows `updateMatrixWorld` taking real frame time with thousands of nodes: set `scene.matrixWorldAutoUpdate = false` and update only the moving subtrees yourself. It is easy to break (new objects, a camera parented in the scene, helpers), so it needs one clear owner.
+
+### 10.2 Everything else that can freeze
+
+- **Shadow maps**: with static lights and static casters, set `renderer.shadowMap.autoUpdate = false`, and set `renderer.shadowMap.needsUpdate = true` after load and whenever a caster or light changes. Per light, `light.shadow.autoUpdate` and `needsUpdate` do the same. If a few casters move, bake the static shadows and give the movers a contact or blob shadow, instead of re-rendering every caster every frame.
+- **Instance buffers**: static instances get their matrices once. Keep the default static draw usage, and set `instanceMatrix.needsUpdate` only when they change. Compute the bounding sphere once so culling stays correct.
+- **Reflections and environment**: PMREM once at load. Render reflection probes and cube cameras once for a static scene, not per frame.
+- **Bounding volumes**: compute once for merged static geometry. Never recompute them per frame.
+- **Rendering itself**: if neither the camera nor anything else moves, don't render. R3F has `frameloop="demand"` with `invalidate()`; vanilla renders on change. That frees the whole frame budget on idle screens and saves battery.
+- **Per-frame code**: look for callbacks that write the same position, material value or uniform every frame. Write it once. See the `three-best-practices` GPU invalidation rules.
+
+Find the movers before freezing: animation channels and skins in the glTF (the inventory reports them), plus code that writes transforms (`useFrame`, tick loops, physics sync, GSAP tweens on `position`, `rotation`, `scale` or `matrix`).

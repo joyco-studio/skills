@@ -11,7 +11,9 @@ One paragraph covering the experience, the target device, what dominates the bud
 | Metric | Before | After (est.) | Δ | How measured |
 |---|---|---|---|---|
 | First-view transfer | 18.4 MB | 4.1 MB | −78% | inventory `imageBytes` + geometry bytes, first-view files only |
-| Total transfer | | | | |
+| Returning save / first close-up | | | | New requests per trigger and reuse on repeat |
+| Total transfer | | | | Unique files in one complete visit, including both tiers |
+| Time to first input | | | | Cold runs, readiness gate and its last dependency |
 | Texture VRAM | 212 MiB | 31 MiB | −85% | Σ w·h·bpp/8·(4/3), see §6 |
 | Other GPU memory | | | | drawing buffer, MSAA, post targets, shadow maps, PMREM |
 | Textures / images | | | | |
@@ -19,7 +21,7 @@ One paragraph covering the experience, the target device, what dominates the bud
 | Draw calls (typical view) | | | | `renderer.info.render.calls` at camera X |
 | Vertices | | | | |
 
-Say which numbers are measured at runtime and which are estimates.
+Separate measured bytes, estimated residency, and timed runtime results. Report desktop and phone independently. Name the actual transcode format or show fallback estimates, peak overlap and retained memory. Label emulation and untested hardware.
 
 ## 2. Inputs
 
@@ -73,7 +75,8 @@ Also list deleted maps and what replaced each one (a factor, a derivation, a pac
 - Attribute removals per mesh group, with the reason.
 - Merges (which groups, by which spatial chunks) and instancing (which meshes, how many).
 - Material collapse: from N materials to M, and the programs expected.
-- Shadow setup: casters, map size, baked or realtime.
+- Shadow setup: casters, map size, baked or realtime, and whether the shadow map freezes (`autoUpdate = false`).
+- Freeze plan: the objects in each motion class (never, on interaction, always), with node counts before and after flattening. Where `matrixAutoUpdate = false` goes, and who calls `updateMatrix()`. Whether rendering pauses when idle.
 
 ## 6. Arithmetic
 
@@ -100,7 +103,8 @@ An ordered list of who does what, and where:
 
 ## 9. Verification
 
-- Screenshots before and after at the same named camera positions (closest hero view, widest view, darkest corner).
+- Link matched views of original, regrouped raw, encoded and phone variants where available. Label renderer and export revisions. Check the closest hero view, widest view and darkest corner, plus small high-frequency islands and moving highlights.
+- Check deferred requests on fresh entry, return, rapid close, repeat use and failed upload. Record observed changes separately from predicted savings.
 - `renderer.info` and Network transfer before and after on the same route.
 - Test on the low-end target device: memory, first-interaction time, and whether the tab survives a reload.
 - Re-run `scripts/inventory.py` on the new assets and attach the totals.

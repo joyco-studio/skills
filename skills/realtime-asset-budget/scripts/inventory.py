@@ -17,7 +17,10 @@ For each model it reports:
     (constant channels, grayscale images, unused alpha);
   - every material: its texture slots and scalar factors;
   - every mesh primitive: material, attributes, UV ranges (tiling shows as
-    a range well outside 0..1), and vertex count.
+    a range well outside 0..1), and vertex count;
+  - motion and hierarchy: nodes whose transform animates or that are skin
+    joints, nodes that never move (freeze candidates), transform-only empty
+    nodes (flatten candidates), and hierarchy depth.
 
 For each loose texture it reports size, format, transfer bytes, estimated
 VRAM and channel stats. With --src, it also lists where the file name appears
@@ -121,7 +124,9 @@ def ktx2_info(data: bytes):
     dfd_off = struct.unpack_from("<I", data, 48)[0]
     model = data[dfd_off + 12] if dfd_off and len(data) > dfd_off + 12 else None
     # DFD channel count tells us if alpha is present for Basis payloads.
-    if vk:
+    if vk == 1000066000 and model == 0xA7:
+        kind = "UASTC HDR"
+    elif vk:
         kind = VK_BPP.get(vk, (f"vkFormat {vk}", None))[0]
     else:
         kind = {163: "ETC1S", 166: "UASTC"}.get(model, "basis?")
@@ -148,27 +153,36 @@ def image_record(name, mime, data, used_by=None):
     rec = {"name": name, "mime": mime, "bytes": len(data), "usedBy": used_by}
     k = ktx2_info(data)
     if k:
-        mips, layers, depth = k["levels"] > 1, k["layers"], k["depth"]
-        dims = f"{k['w']}x{k['h']}x{depth}" if depth > 1 else None
+        depth = k["depth"]
         rec.update(w=k["w"], h=k["h"], ktx2=k)
-        if dims:
-            rec["dims"] = dims
-        if k["vk"]:
-            bpp = VK_BPP.get(k["vk"], (None, 32))[1]
-            # 3D mips shrink in all three axes, so the chain adds ~1/7, not 1/3
-            chain = (8 / 7 if depth > 1 else 4 / 3) if mips else 1
-            rec["vram"] = k["w"] * k["h"] * depth * bpp / 8 * chain * layers
-            note = "uploaded as stored" if bpp in (4, 8) else "uncompressed on the GPU"
-            rec["vramNote"] = f"{k['kind']} {bpp}bpp {k['supercompression']}, {note}"
+        if depth > 1:
+            rec["dims"] = f"{k['w']}x{k['h']}x{depth}"
+
+        def payload(bpp, block=1):
+            w, h, d = k["w"], k["h"], depth
+            total = 0
+            for _ in range(k["levels"]):
+                total += ((w + block - 1) // block) * ((h + block - 1) // block) * block**2 * d
+                w, h, d = max(1, w // 2), max(1, h // 2), max(1, d // 2)
+            return total * k["layers"] * bpp // 8
+
+        kind = k["kind"]
+        if kind == "UASTC HDR":
+            rec["vram"] = payload(8, 4)
+            rec["fallbackVramBytes"] = payload(64)
+            rec["vramNote"] = f"UASTC HDR: BC6H/ASTC HDR 4x4, or {mb(rec['fallbackVramBytes'])} if decoded to RGBA16F"
+        elif k["vk"] in VK_BPP:
+            bpp = VK_BPP[k["vk"]][1]
+            rec["vram"] = payload(bpp, 4 if k["vk"] >= 131 else 1)
+            rec["vramNote"] = f"{kind} {bpp}bpp if uploaded as stored ({k['supercompression']})"
+        elif not k["vk"]:
+            rec["vram"] = payload(8, 4)
+            rec["fallbackVramBytes"] = payload(32)
+            low = f"{mb(payload(4, 4))} at 4bpp or " if kind == "ETC1S" and not k["alpha"] else ""
+            rec["vramNote"] = f"{kind} {k['supercompression']}: {low}8bpp, or {mb(rec['fallbackVramBytes'])} as RGBA8"
         else:
-            # Basis: upper bound 8bpp (BC7 / ASTC 4x4 / ETC2 RGBA). ETC1S without alpha may
-            # land on 4bpp (ETC1 / BC1) depending on GPU and transcoder priority.
-            rec["vram"] = vram_estimate(k["w"], k["h"], 8, mips, layers) * depth
-            if k["kind"] == "ETC1S" and not k["alpha"]:
-                low = vram_estimate(k["w"], k["h"], 4, mips, layers) * depth
-                rec["vramNote"] = f"ETC1S {k['supercompression']}: {mb(low)} at 4bpp (ETC1/BC1) to 8bpp (BC7) by GPU"
-            else:
-                rec["vramNote"] = f"{k['kind']}{' +alpha' if k['alpha'] else ''} {k['supercompression']}: 8bpp (BC7/ASTC/ETC2 RGBA)"
+            rec["vram"] = payload(32)
+            rec["vramNote"] = f"Unknown {kind}, assuming RGBA8. Verify the actual upload format."
     else:
         try:
             w, h = Image.open(io.BytesIO(data)).size if Image else (0, 0)
@@ -235,14 +249,9 @@ def read_accessor(gltf, binchunk, base, idx, cache):
     stride = stride or size * n
     dtype = np.dtype("<" + fmt)
     count = acc["count"]
-    arr = np.lib.stride_tricks.as_strided(
-        np.frombuffer(raw, dtype=np.uint8, count=len(raw) - off, offset=off),
-        shape=(count, n * size),
-        strides=(stride, 1),
-    )
-    vals = np.ascontiguousarray(arr).view(dtype).reshape(count, n).astype(np.float64)
+    vals = np.ndarray((count, n), dtype=dtype, buffer=raw, offset=off, strides=(stride, size)).astype(np.float64)
     if acc.get("normalized"):
-        vals /= float(np.iinfo(dtype).max)
+        vals = np.maximum(vals / np.iinfo(dtype).max, -1)
     return vals
 
 
@@ -256,7 +265,11 @@ def uv_range(gltf, binchunk, base, idx, cache):
         except Exception:
             pass
     if "min" in acc and "max" in acc:
-        return [round(v, 2) for v in (*acc["min"], *acc["max"])]
+        values = (*acc["min"], *acc["max"])
+        if acc.get("normalized"):
+            limit = {5120: 127, 5121: 255, 5122: 32767, 5123: 65535}[acc["componentType"]]
+            values = [max(-1, v / limit) for v in values]
+        return [round(v, 2) for v in values]
     return None
 
 
@@ -356,6 +369,8 @@ def inspect(path: Path):
                 }
             )
 
+    motion = node_motion(gltf)
+
     # instancing signal: how many nodes reference each mesh
     mesh_refs, gpu_inst = {}, set()
     for n in gltf.get("nodes", []):
@@ -384,8 +399,81 @@ def inspect(path: Path):
         "materials": mat_out,
         "primitives": prim_out,
         "meshNodeRefs": {gltf["meshes"][k].get("name", f"#{k}"): v for k, v in mesh_refs.items() if v != 1},
-        "hints": hints(img_out, mat_out, prim_out),
+        "motion": motion,
+        "hints": hints(img_out, mat_out, prim_out) + motion_hints(motion),
     }
+
+
+def node_motion(gltf):
+    """Which nodes move according to the file, and which are pure transform empties.
+
+    Only what the file says: code can still move anything (useFrame, physics,
+    tweens), so these are candidates to confirm, not facts.
+    """
+    nodes = gltf.get("nodes", [])
+    n = len(nodes)
+    parent = {}
+    for i, nd in enumerate(nodes):
+        for c in nd.get("children", []):
+            parent[c] = i
+    animated = set()  # local transform changes (translation / rotation / scale channels)
+    for a in gltf.get("animations", []):
+        for ch in a.get("channels", []):
+            t = ch.get("target", {})
+            if t.get("path") in ("translation", "rotation", "scale") and "node" in t:
+                animated.add(t["node"])
+    joints = {j for sk in gltf.get("skins", []) for j in sk.get("joints", [])}
+    moving = animated | joints
+
+    def ancestors(i):
+        while i in parent:
+            i = parent[i]
+            yield i
+
+    def depth(i):
+        return sum(1 for _ in ancestors(i))
+
+    world_moving = {i for i in range(n) if i in moving or any(a in moving for a in ancestors(i))}
+    empties = [
+        i
+        for i, nd in enumerate(nodes)
+        if not any(k in nd for k in ("mesh", "camera", "skin"))
+        and "KHR_lights_punctual" not in nd.get("extensions", {})
+        and i not in moving
+    ]
+    leaf_empties = [i for i in empties if not nodes[i].get("children")]
+    return {
+        "nodes": n,
+        "transformAnimated": len(animated),
+        "joints": len(joints),
+        "localStatic": n - len(moving),  # safe for matrixAutoUpdate = false
+        "worldStatic": n - len(world_moving),  # never moves at all, even through a parent
+        "emptyTransforms": len(empties),
+        "leafEmpties": len(leaf_empties),
+        "maxDepth": max((depth(i) for i in range(n)), default=0),
+        "emptyNames": [nodes[i].get("name", f"#{i}") for i in empties[:8]],
+    }
+
+
+def motion_hints(m):
+    out = []
+    if not m["nodes"]:
+        return out
+    if m["localStatic"] >= 10:
+        out.append(
+            f"{m['localStatic']} of {m['nodes']} nodes have no animated transform in the file: set matrixAutoUpdate = false and call updateMatrix() once after placement (confirm code doesn't move them; children of moving parents stay correct)"
+        )
+    if m["emptyTransforms"] >= 10 or (m["nodes"] and m["emptyTransforms"] / m["nodes"] > 0.25):
+        out.append(
+            f"{m['emptyTransforms']} transform-only nodes ({m['leafEmpties']} are leaves): flatten them at export so the per-frame traversal shrinks; check the code for getObjectByName or name lookups on them first (e.g. {', '.join(m['emptyNames'][:4])})"
+        )
+    if m["nodes"] >= 200 and m["worldStatic"] / m["nodes"] > 0.8:
+        out.append(
+            f"{m['worldStatic']} of {m['nodes']} nodes never move even through a parent: merge them into spatial chunks (§8) before freezing, since fewer nodes beats frozen nodes"
+        )
+    if m["maxDepth"] >= 6:
+        out.append(f"hierarchy is {m['maxDepth']} levels deep: flatten static branches")
+    return out
 
 
 def hints(images, materials, prims):
@@ -443,9 +531,8 @@ def image_hints(im):
         else:
             fmt = f"UASTC for normals and data, ETC1S for color: ~{mb(im['vram'] / 4)} at 8bpp or less"
         out.append(f"{n}: {im['w']}x{im['h']} decodes to ~{mb(im['vram'])} as RGBA8; as KTX2 ({fmt})")
-    if im["w"] and im.get("pot") is False and not (im.get("ktx2") or {}).get("depth", 1) > 1:
-        lo = 1 << (max(im["w"], im["h"]).bit_length() - 1)
-        out.append(f"{n}: not a power of two ({im['w']}x{im['h']}); KTX2 targets and mip chains want POT, so resize to {lo} (or the size §6 asks for). For slice atlases or sprite sheets, pad instead of scaling")
+    if im.get("pot") is False and (im["w"] % 4 or im["h"] % 4):
+        out.append(f"{n}: check 4x4 block alignment on the target before encoding. Preserve atlas UVs if padding.")
     k = im.get("ktx2") or {}
     if k.get("vk") and k["vk"] < 131:
         bpp = VK_BPP.get(k["vk"], ("", 32))[1]
@@ -567,6 +654,14 @@ def print_report(r):
         uv = "  ".join(f"{k}={v or '? (compressed, no min/max)'}" for k, v in p["uvRange"].items())
         comp = f"  [{', '.join(p['compressed'])}]" if p["compressed"] else ""
         print(f"{p['mesh']}#{p['prim']}  mat={p['material']}  verts={p['verts']:,}  attrs={','.join(p['attributes'])}{comp}\n     {uv}")
+    m = r["motion"]
+    if m["nodes"]:
+        print("\n-- motion and hierarchy (from the file only; code can move anything)")
+        print(
+            f"nodes={m['nodes']}  transform-animated={m['transformAnimated']}  joints={m['joints']}  "
+            f"local-static={m['localStatic']}  world-static={m['worldStatic']}  "
+            f"transform-only={m['emptyTransforms']} (leaves {m['leafEmpties']})  max-depth={m['maxDepth']}"
+        )
     if r["hints"]:
         print("\n-- hints (candidates, not decisions)")
         for h in r["hints"]:

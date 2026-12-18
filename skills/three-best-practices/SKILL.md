@@ -3,7 +3,8 @@ name: three-best-practices
 description: >
   Build, review, debug, and optimize production Three.js experiences. Use for
   Three.js scenes, React Three Fiber, WebGL or WebGPU renderers, GLSL shaders,
-  reusable TSL node graphs and typed node contracts, glTF assets,
+  reusable TSL node graphs and typed node contracts, glTF assets, texture
+  budgets, atlas baking, progressive loading, compression fidelity,
   post-processing, DOM-to-canvas coordination, render-loop performance,
   first-use GPU hitches, material or texture invalidation, GPU resource cleanup,
   and visual regressions in 3D web work.
@@ -77,6 +78,13 @@ interaction, loading states, responsive behavior, reduced motion, and frame
 budget. For bug fixes, reproduce the issue before changing code. For
 optimization, capture a baseline on a representative device before choosing a
 fix.
+
+For asset work, separate cold boot, first close-up and cumulative transfer.
+Compare the same export before and after compression. The relevant rules
+include usage for the optional helpers in `scripts/`. Run them from the
+host project so they use its installed tools. A budget audit can stay
+read-only. When implementation is requested, preserve the source baseline
+and work on staged variants.
 
 ### 4. Implement through existing ownership boundaries
 

@@ -1,23 +1,12 @@
 ---
 name: realtime-asset-budget
 description: >
-  Audit an existing real-time 3D experience (Three.js, React Three Fiber,
-  WebGL/WebGPU, glTF/GLB) and decide what it needs to ship: which maps of the
-  PBR set (base color, alpha, normal, occlusion, roughness, metalness,
-  emissive) each material really needs; which textures to drop, pack into
-  channels, atlas, put in texture arrays, shrink or compress;
-  whether each surface gets realtime light, baked AO, a lightmap, or lighting
-  baked into the base color; how tiling, unique UVs and lightmaps trade off;
-  and how to cut materials, shader programs, draw calls and vertex data.
-  Interviews the team about the experience, camera, lighting, materials and
-  objects, then runs a decision matrix and produces a before/after plan for
-  download size, VRAM and frame cost. Use when the user asks to "optimize
-  textures", "reduce VRAM", "shrink the GLB", "pack textures", "make an
-  atlas", "do we need a normal/AO/roughness/metalness map", "should we bake
-  lighting", "lightmap or baked albedo", "texel density", "too many draw
-  calls", "why is the scene so heavy", or plans an asset pass before launch.
-  Not for render-loop, lifecycle or shader bugs (use three-best-practices) or
-  for profiling a trace (use trace-audit).
+  Audit real-time Three.js, WebGL/WebGPU and glTF asset budgets. Use for
+  transfer size, texture VRAM, PBR map selection, atlases, UV density,
+  lighting bakes, compression, progressive loading, mobile tiers, mesh
+  simplification, materials and draw calls. Produce a measured plan and
+  identify fidelity risks. Use three-best-practices for implementation and
+  renderer bugs, and trace-audit for captured performance traces.
 user-invocable: true
 argument-hint: "[path to project or assets]"
 license: MIT
@@ -28,9 +17,9 @@ metadata:
 
 # Real-time Asset Budget
 
-Look at a real-time 3D project and work out, object by object and map by map, the leanest set of assets that keeps the look. Every texel, channel, vertex attribute, material and draw call has to earn its place. The result is a plan with numbers. Assets are not changed until the user approves it.
+Look at a real-time 3D project and work out, object by object and map by map, the leanest set of assets that keeps the look. Every texel, channel, vertex attribute, material and draw call has to earn its place. The result is a plan with numbers.
 
-**Report-only by default.** Inventory, interview, decide, estimate, report. After approval, make the code-side changes (loader setup, material wiring, UV channels, uniforms). Hand off asset-side changes (re-UV, bake, repack, re-export) as concrete pipeline steps, because they need the source files and someone who can re-bake.
+**Report-only by default.** If the user has requested implementation, work within that scope. Stage reproducible asset variants when inputs and tools are available. Identify missing source files or decisions for any work that still needs the art team. Keep publication separate unless requested.
 
 ## When to use
 
@@ -47,7 +36,7 @@ Not for: render-loop ownership, disposal, shader compile hitches or DOM sync (`t
 
 1. **Transfer**: bytes over the network before first interaction, then per chapter or route.
 2. **VRAM**: decoded dimensions × format bpp × (1 + ⅓ for mips) × layers. A 2048² PNG is about 0.5–3 MB to download but **21.3 MiB** on the GPU. The same map as KTX2 is 5.3 MiB (8bpp) or 2.7 MiB (4bpp). Render targets, shadow maps, PMREM and the drawing buffer count too.
-3. **Frame**: draw calls (primitives × passes), shader programs, texture samples per fragment, overdraw, vertex count.
+3. **Frame**: draw calls (primitives × passes), shader programs, texture samples per fragment, overdraw, vertex count, and per-frame CPU work spent on things that never change (matrix updates on static nodes, shadow maps re-rendered for static casters).
 
 A fourth, unwritten budget is the **pipeline**: a plan that needs re-UVing 300 objects in Blender is worth nothing if nobody can re-bake. Ask.
 
@@ -79,23 +68,25 @@ uv run <skill-dir>/scripts/inventory.py <dirs-or-files…> --json   # for your o
 (`python3 -I scripts/inventory.py …` works too if Pillow and NumPy are installed.) Directories are scanned for models (`.glb`, `.gltf`) and loose textures (`.png`, `.jpg`, `.webp`, `.avif`, `.gif`, `.ktx2`).
 
 - **Model images:** size, format, transfer bytes, estimated VRAM, the material slots and UV sets that use each one, and the wrap mode.
-- **Loose textures:** size, format and estimated VRAM. KTX2 files are read for format, mips and 3D depth, including uncompressed formats like R8 volumes.
+- **Loose textures:** size, format and estimated VRAM. KTX2 files are read for format, mips and 3D depth, including uncompressed formats like R8 volumes. For Basis images, compare the assumed `vram` with `fallbackVramBytes` in JSON. The fallback replaces the compressed estimate on that device. Add both only if both allocations actually coexist.
 - **Flags:** solid colors, grayscale images, unused alpha, constant channels, non-power-of-two sizes, PNG/JPG that would be 4–8× smaller in VRAM as KTX2, dead PBR maps (zero factors, unlit materials), per-primitive UV ranges (tiling shows up outside 0..1), unused tangents, separate AO + MR images, meshes referenced by many nodes (instancing candidates), and identical images in several places.
-- **`--src <dir>`:** finds where each loose texture is referenced. It matches the path under the web root, then partial names for paths built at runtime (template literals, globs, directories). It labels each one as *loaded as a texture*, *page image* (`<img>`/CSS, so no GPU cost, excluded from VRAM totals and packing hints), *referenced from code* (read it to decide), *only in tests/docs/configs*, or *not referenced*. These labels are heuristics from the referencing lines: read the line before you act on one.
+- **`--src <dir>`:** finds where each loose texture is referenced. It matches the path under the web root, then partial names for paths built at runtime (template literals, globs, directories). It labels each one as *loaded as a texture*, *page image* (`<img>`/CSS, excluded from the 3D texture total and packing hints), *referenced from code* (read it to decide), *only in tests/docs/configs*, or *not referenced*. These labels are heuristics from the referencing lines: read the line before you act on one.
 
-The `hints` are candidates, not decisions.
+Treat hints as candidates. A directory total can include mutually exclusive profiles and source copies. Measure fresh boot, a progressed save and first use separately. Track when network, decode, GPU preparation and the UI gate finish. Distinguish saved bytes from a measured change in time to interaction.
+
+When three-best-practices is available, use its asset rules and scripts to measure per-mesh UV density, compare GPU upload formats and capture matched browser views. A source export and a regrouped raw export answer different questions.
 
 Then read what the code does to those assets, because the GLB is not the whole story:
 
 ```sh
-rg -n "TextureLoader|KTX2Loader|RGBELoader|EXRLoader|HDRLoader|CubeTextureLoader|VideoTexture|CanvasTexture|DataTexture|useTexture|useGLTF|useKTX2|Mesh(Basic|Lambert|Phong|Standard|Physical|Toon|Matcap)Material|ShaderMaterial|NodeMaterial|lightMap|aoMap|envMap|\.channel\b|repeat\.set|RepeatWrapping|colorSpace|anisotropy|castShadow|shadow\.mapSize|InstancedMesh|BatchedMesh|mergeGeometries|PMREMGenerator" --glob '!node_modules'
+rg -n "TextureLoader|KTX2Loader|RGBELoader|EXRLoader|HDRLoader|CubeTextureLoader|VideoTexture|CanvasTexture|DataTexture|useTexture|useGLTF|useKTX2|Mesh(Basic|Lambert|Phong|Standard|Physical|Toon|Matcap)Material|ShaderMaterial|NodeMaterial|lightMap|aoMap|envMap|\.channel\b|repeat\.set|RepeatWrapping|colorSpace|anisotropy|castShadow|shadow\.mapSize|InstancedMesh|BatchedMesh|mergeGeometries|PMREMGenerator|matrixAutoUpdate|matrixWorldAutoUpdate|shadowMap\.autoUpdate|frameloop|invalidate\(|useFrame|setAnimationLoop" --glob '!node_modules'
 ```
 
 Note textures loaded outside the GLB, materials replaced at runtime, colors set in code (configurators), shadow casters, env maps and post-processing targets. If the app runs, record the runtime baseline in the scene's normal state: `renderer.info.memory` (textures, geometries), `renderer.info.render.calls` and triangles, `renderer.info.programs?.length`, and transfer by type from the Network panel. Check the `renderer.info` shape against the installed renderer, because WebGPU differs. To look at a model by eye, use the JOYCO [GLTF inspector](https://hub.joyco.studio/toolbox/gltf). If `.blend` sources are in the repo and the Blender MCP is connected, read UV maps and bake setups there instead of guessing.
 
 ### 2. Interview: ask only what the inventory can't answer
 
-Answer what you can from code and assets first, and mark those answers as *inferred*. Ask the rest with `AskUserQuestion`, at most four per batch, each with a recommended default. These answers drive the matrix:
+Answer what you can from code and assets first, and mark those answers as *inferred*. Ask only unresolved questions that would change the plan, using the available question tool or chat. These answers drive the matrix:
 
 **Experience**
 - What kind of experience is it: product viewer, scroll-driven scene, explorable world, configurator, game? How long is a session?
@@ -131,6 +122,7 @@ Don't assume the full set is needed because the exporter wrote it. Ask in visual
 
 **Objects and pipeline**
 - What animates, is skinned, or is spawned at runtime?
+- What never moves after load (architecture, props, set dressing), and what moves only on interaction (doors, pickups)? Do the lights or shadow casters ever move?
 - What repeats, and do the copies need different lighting or colors?
 - Do source files exist, and who can re-UV and re-bake? How much time is there?
 
@@ -149,6 +141,7 @@ Open [`decision-matrix.md`](./decision-matrix.md) and decide each surface in thi
 5. **Resolution** (§6): from the closest view distance, scaled per role, with a mobile tier.
 6. **Format** (§7): per content type.
 7. **Geometry, draw calls and programs** (§8–9): attributes, compression, merging, instancing, material collapse, shadows.
+8. **Freeze what never changes** (§10): sort objects by motion (never, on interaction, always). Freeze local matrices and shadow maps for the static set, flatten transform-only nodes, and render on demand when nothing moves.
 
 ### 5. Estimate and report
 
@@ -156,7 +149,7 @@ Compute before and after for transfer, VRAM, texture count, materials, programs,
 
 ### 6. After approval
 
-Implement code-side changes in a branch under `three-best-practices`. Then compare at the same camera positions: screenshots side by side, `renderer.info`, and network transfer. Asset-side work goes to the team as an ordered pipeline (UV, bake, pack, encode, export, wire). Use the encoder versions the project already uses, and check CLI flags with `--help` rather than copying them from memory.
+Preserve a matching renderer and export for each baseline. Compare original → regrouped raw → compressed desktop → phone tier from the same camera. Cross-test geometry and texture codecs separately on a regression. Verify the actual requests and inspect the rendered results. Record the source hashes, UV layout, bake, encoder, runtime binding and rollback as one change. Use the encoder versions the project already uses, and check CLI flags with `--help` rather than copying them from memory.
 
 ## Pitfalls
 
@@ -170,7 +163,7 @@ Implement code-side changes in a branch under `three-best-practices`. Then compa
 - **Don't merge meshes past the culling granularity.** One mesh for the whole world means no frustum culling. Merge by spatial chunk.
 - **Don't recommend 8K textures.** 4096 is the safe ceiling on the web, and even that needs a reason.
 - **Don't count a draw call per object.** Shadow, depth, transmission and post passes multiply submissions.
-- **Don't optimize what the camera never shows.** Ask about camera freedom before spending texels on the backs of objects.
+- **Don't optimize what the camera never shows.** Check camera freedom before spending texels on the backs of objects.
 
 ## Checklist
 
@@ -181,6 +174,7 @@ Implement code-side changes in a branch under `three-best-practices`. Then compa
 - [ ] Every material group has a verdict for each map of the PBR set (texture, factor, derived, folded, drop), with its reason.
 - [ ] Every surviving map has an owner texture, channel, UV set, color space, resolution and format.
 - [ ] Before and after numbers show the arithmetic and include render targets, shadow maps and env maps.
+- [ ] Every object is sorted by motion (never, on interaction, always), and the static set has a freeze plan (matrices, shadows, instances, render on demand).
 - [ ] Every visual trade-off is listed as a design call.
 - [ ] Asset-side steps are ordered and match the team's ability to re-bake.
-- [ ] Nothing was changed before the user approved the plan.
+- [ ] Changes stayed inside the requested scope. Record what remains local, published or unverified.

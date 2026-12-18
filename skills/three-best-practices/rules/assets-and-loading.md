@@ -3,6 +3,13 @@
 Apply these rules to models, textures, environment maps, fonts, video, and
 other scene data.
 
+For an asset pass, start with [measurement](asset-budget-and-profiling.md).
+Use [atlas and bake checks](texture-atlases-and-baking.md) when changing
+UVs, [fidelity isolation](compression-and-fidelity.md) when the look changes,
+and [progressive loading](progressive-asset-loading.md) when a later
+interaction needs higher detail. Capture [matched views](visual-comparison.md)
+before replacing a reference.
+
 ## Fix assets before compensating in code
 
 - Prefer glTF 2.0 for runtime models unless the project has a documented reason
