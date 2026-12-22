@@ -37,4 +37,19 @@ harnesses, or for static copies of fast-changing package documentation.
 | [a11y-audit](skills/a11y-audit/SKILL.md) | Audit a site for accessibility and launch readiness (reduced motion, keyboard, focus, skip link, contrast, responsive, valid HTML). Covers what axe misses on WebGL sites (contrast over canvas and glass, canvas-only focus) and marks every finding as fix, design call, or false positive. User-invocable as `/a11y-audit`. |
 | [reduced-motion](skills/reduced-motion/SKILL.md) | Decide what changes under `prefers-reduced-motion` and implement it without gutting the site: make the reduced case feel calmer by choosing, by feel, to remove, make instant, speed up, ease more, or keep each motion; wire it through one live motion module; gate WebGL and canvas copies too; keep smooth scroll. Pairs with the lint rules in `joyco-studio/rules`. |
 | [three-best-practices](skills/three-best-practices/SKILL.md) | Build, review, debug, and optimize production Three.js experiences across scene architecture, render loops, assets, shaders, DOM coordination, GPU lifecycle, and performance. The skill discovers its detailed guidance dynamically from `rules/`. |
-| [blender-texture-sets](skills/blender-texture-sets/SKILL.md) | Discover JOYCO Texture Sets in Blender and load the installed extension’s agent guide. |
+| [joyco-blender](skills/joyco-blender/SKILL.md) | Author JOYCO Texture Sets and color codes locally, validate saved-source bundles, or manage upstream scenes with Compare & Merge. |
+
+## Blender adoption
+
+After installing the skill, add this rule to a downstream `AGENTS.md` where applicable.
+
+> Use $joyco-blender for Blender work. Enforce Texture Sets and color codes locally without requiring sync or export. Any configured upstream or stamp requires managed checks even if access fails. Publish only with explicit authorization. Never upload a master directly.
+
+The description helps agents select the skill. Explicit invocation and repo
+instructions guide agents that support them. Neither blocks writes. Enforce
+release checks in the project pipeline and restrict storage writes at the
+service boundary.
+
+Run `python3 -B -m unittest discover -s tests` with Python 3.11+. Set
+`TS_VALIDATOR` to the trusted installed Texture Sets `manifest.py` to include
+bundle integration tests.
