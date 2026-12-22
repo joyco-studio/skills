@@ -9,6 +9,7 @@ import sys
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
+from unittest.mock import Mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/joyco-blender/scripts/check.py"
 CHECK = runpy.run_path(str(SCRIPT))
@@ -34,6 +35,67 @@ class Routing(unittest.TestCase):
             data = NS(scenes=[self.Scene(), self.Scene(compare_merge_sync=stamp)])
             for upstream in (False, True, None):
                 self.assertEqual(CHECK["workflow"](data, upstream), "managed")
+
+
+class History(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.current = self.root / "historical.blend"
+        self.current.write_bytes(b"artist work")
+        self.scratch = self.root / "scratch"
+        self.scratch.mkdir()
+        self.good = b"known good"
+        self.sha = hashlib.sha256(self.good).hexdigest()
+        self.repo = NS(revisions={"old": NS(id="old", version="v1", url="fixture")},
+                       download=Mock(side_effect=lambda rid, dest: Path(dest).write_bytes(self.good)))
+
+    def tearDown(self):
+        self.assertEqual(self.current.read_bytes(), b"artist work")
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def fetch(self, **kwargs):
+        return CHECK["historical"](self.scratch, self.sha, **kwargs)
+
+    def test_backup(self):
+        backup = self.root / "scene.blend1"
+        backup.write_bytes(self.good)
+        with self.fetch(backup=backup) as path:
+            self.assertTrue(path.is_relative_to(self.scratch))
+            self.assertEqual(path.read_bytes(), self.good)
+            path.write_bytes(b"scratch edit")
+        self.assertEqual(backup.read_bytes(), self.good)
+
+    def test_untrusted_backup(self):
+        with self.assertRaisesRegex(ValueError, "mismatch"), self.fetch(backup=self.current):
+            self.fail("Unexpected source exposed")
+
+    def test_exact_revision(self):
+        with self.fetch(repo=self.repo, revision="old", version="v1") as path:
+            self.repo.download.assert_called_once_with("old", str(path))
+            self.assertEqual(path.read_bytes(), self.good)
+
+    def test_unknown_or_unpinned(self):
+        for rid, vid in [("missing", "v1"), ("old", "v2"), ("old", None)]:
+            with self.assertRaises(ValueError), self.fetch(repo=self.repo, revision=rid, version=vid):
+                self.fail("Unexpected source exposed")
+        self.sha = self.sha[:12]
+        with self.assertRaises(ValueError), self.fetch(repo=self.repo, revision="old", version="v1"):
+            self.fail("Short digest accepted")
+        self.repo.download.assert_not_called()
+
+    def test_failed_download(self):
+        def interrupted(rid, dest):
+            Path(dest + ".part").write_bytes(b"partial")
+            raise ConnectionError()
+
+        self.good = b"wrong bytes"
+        with self.assertRaises(ValueError), self.fetch(repo=self.repo, revision="old", version="v1"):
+            self.fail("Corrupt file exposed")
+        self.repo.download.side_effect = interrupted
+        with self.assertRaises(ConnectionError), self.fetch(repo=self.repo, revision="old", version="v1"):
+            self.fail("Partial file exposed")
 
 
 class Checks(unittest.TestCase):
