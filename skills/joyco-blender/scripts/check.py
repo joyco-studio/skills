@@ -1,15 +1,41 @@
-"""Read-only JOYCO checks. Call source in Blender or run the CLI for exports."""
+"""JOYCO checks. Historical sources are staged only in disposable scratch space."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
 import runpy
+import shutil
+import tempfile
 
 
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+@contextmanager
+def historical(scratch, sha256, *, backup=None, repo=None, revision=None, version=None):
+    """Yield verified bytes from a local backup or an independently selected CM repo."""
+    if not isinstance(sha256, str) or len(sha256) != 64 or set(sha256) - set("0123456789abcdef"):
+        raise ValueError("Supply a trusted full SHA-256 before retrieval")
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        path = Path(folder) / "historical.blend"
+        if backup is not None:
+            if any(arg is not None for arg in (repo, revision, version)):
+                raise ValueError("Choose one historical source")
+            shutil.copyfile(backup, path)
+        else:
+            if repo is None or not revision or not version:
+                raise ValueError("Pin the repository, revision and storage version")
+            rev = repo.revisions.get(revision)
+            if not rev or rev.id != revision or rev.version != version or not rev.url:
+                raise ValueError("No matching downloadable revision")
+            repo.download(revision, str(path))
+        if not path.stat().st_size or digest(path) != sha256:
+            raise ValueError("Empty historical source or SHA-256 mismatch")
+        yield path
 
 
 def workflow(data, upstream=None):

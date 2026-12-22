@@ -81,9 +81,12 @@ overlap across all atlas owners, texel density and padding at target resolution.
 Keep export channel order and distinguish intentional mirrored islands from
 unique bake space. Coordinate a full rebake before repacking a shared atlas.
 
-Store repeatable generation and custom bake recipes in local internal Blender
-Texts with Register off. Update the owning Text. Record inputs, parameters,
-dependencies, execution steps, outputs and invalidation conditions. For geometry
+Persistent generated outputs and custom bakes must have their reusable logic
+in local internal Blender Texts with Register off. Keep the Text saved even
+without users (Fake User where needed). Temporary external scripts may inspect,
+orchestrate, validate or experiment. Move any lasting recipe into the file.
+Preserve native modifiers, node graphs, presets and manual work as authored
+inputs. Never regenerate over hand edits. For geometry
 include coordinate space, attributes and replaceable outputs, with a custom
 property on each generated object pointing back to its Text. For custom images
 use the guide's script assignment and record dimensions, precision, color
@@ -91,10 +94,28 @@ space, packing, ranges and decoding. Review code before authorized execution.
 
 Bake into a working image. For partial updates seed existing pixels, disable
 clearing and verify unaffected islands. Check margins, seams, channels and
-lighting against a preview before replacing any shared result. Rerun recipes
-to check equivalent results without duplicate objects or cumulative changes.
-Pack required inputs and outputs with their assignments when saving.
-Report missing or stale recipes even if the bake script was approved earlier.
+lighting against a preview before replacing any shared result.
+
+## Prove reproducibility
+
+1. In the owning Text document how to run, when to rebuild, replaceable
+   outputs, input datablocks, seeds, frame, parameters, bake settings and
+   Blender, add-on and dependency versions. Pack required assets or pin
+   retrievable locations and content hashes. Save recipes and bindings together.
+2. Record the final saved file's SHA-256 outside the file with the recipe
+   and input hashes, expected output hashes or defined numeric tolerances,
+   and managed revision and storage version if applicable. Use a project
+   build record or handoff report. Never re-save to embed the file's own hash.
+3. Reopen a scratch copy in a fresh process with auto-execution disabled.
+   Resolve dependencies inside scratch, including absolute output paths.
+   Review the Text and imports before authorized execution. Rebuild from
+   inputs without depending on old outputs or local caches. Compare stable
+   mesh buffers, UVs and decoded pixels to the reference by hash or documented
+   metric and threshold (e.g. maximum absolute linear-channel error).
+4. Run again on the result. Require equivalent outputs, stable names,
+   counts and bindings, no accumulated transforms and unchanged manual data.
+   For stale or missing dependencies follow [history recovery](./release.md#recover-from-history).
+   Report untested or failed comparisons even if a bake was previously approved.
 
 ## Match the runtime
 
