@@ -49,7 +49,7 @@ def workflow(data, upstream=None):
 
 
 def source(cm, data, bucket, key):
-    """Compare & Merge 0.6.1. Requires a freshly reopened file and storage reads."""
+    """Compare & Merge 0.11.0. Requires a freshly reopened file and storage reads."""
     if not data.filepath or data.is_dirty or cm.S.active or any(o.mode == "EDIT" for o in data.objects):
         raise ValueError("Reopen the saved file outside comparison and Edit Mode")
     path = Path(data.filepath)

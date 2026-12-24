@@ -24,7 +24,8 @@ The optional [check.py](./scripts/check.py) function `workflow(bpy.data, upstrea
 takes True for configured, False for confirmed absent or None for unknown.
 An installed add-on alone says nothing about the project's upstream.
 
-For reproducible saved-file inspections or isolated generation, use a separate
+For saved files, first check whether a [terminal command](./cli.md) covers the
+task. For other inspections or isolated generation, use a separate
 process with the project's Blender build and a reviewed script, for example
 
 ```sh

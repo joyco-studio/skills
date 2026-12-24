@@ -13,7 +13,7 @@ the current file. Use [check.py](./scripts/check.py) in a reviewed driver.
 
 - **Local** — Look for project history, saved versions or backups such as
   `.blend1`. History is optional. No upstream or Compare & Merge is needed.
-- **Managed** — Confirm the target and discover `cm` as below. In 0.6.1
+- **Managed** — Confirm the target and discover `cm` as below. In 0.11.0
   `cm.sync.repo(target)` loads history. Match `repo.revisions[rid]` by revision
   ID and storage version ID against the build record. The helper calls
   `repo.download(rid, destination)` for that revision. Footprints identify and
@@ -54,8 +54,10 @@ report the exact missing link and leave current work intact.
 
 Verify project instructions, expected bucket and key independently of the
 file. Only use authorized storage reads. Inspect the enabled extension's
-manifest, module path, source and signatures. Compare & Merge 0.6.1 has no
-`agent_guide()`. These calls were checked in its installed source.
+manifest, module path, source and signatures. Compare & Merge 0.11.0 has no
+`agent_guide()`. These calls were checked in its source. For another version
+recheck them first. For saved files `blend-sync FILE status` gives the same
+status from the [terminal](./cli.md).
 
 ```python
 import bpy, sys
@@ -77,28 +79,36 @@ a new master stamped as its predecessor.
 
 If unavailable, inspect local scene properties (`compare_merge_sync`) and
 saved file digest offline. Report unverified state and defer sync until a
-compatible add-on is available. In 0.6.1 `cloud.Client.versions()` indexes
-`response["versions"]`. Workers has returned a bare list. Report the version,
-operation and response shape without secrets. Stop affected work on that
-mismatch. Never patch around it, upload or copy a master directly, edit stamps,
-synthesize footprints or invent history folders.
+compatible add-on is available. Versions before 0.6.2 can fail on paged storage
+history, so update the add-on first. On an `UNKNOWN` state, unresolved legacy
+ancestry or any storage error, report the version, operation and message
+without secrets and stop affected work. Never patch around it, upload or copy
+a master directly, edit stamps, synthesize footprints or invent history folders.
 
 ## Reconcile through Compare & Merge
 
 Use the sidebar for interactive review. Pull and merge can change the session.
 Protect artist edits first. These are action boundaries, not a batch script.
+For saved files `blend-sync` and `blend-merge` cover the same steps from the
+[terminal](./cli.md). The same review and authorization rules apply.
 
 1. Pull upstream through the add-on (`cm.sync.pull()` for a stamped file).
    For a confirmed existing target without a local stamp use the sidebar's
-   target selection. Inspect base, incoming heads, changes and dependencies.
-   Review two-way comparisons explicitly when no common base was found.
+   target selection. Each Pull brings in one independent version, newest first.
+   Inspect base, incoming heads, changes and dependencies. When no common base
+   was found, `cm.api.merge()` refuses to run. Select an earlier shared file with
+   `cm.api.select_base(path)`, or have the artist confirm a two-way review in the
+   sidebar (`--two-way` in the terminal). Never set that confirmation yourself
+   to get past the error.
 2. Review auto-picks and resolve each conflict with the artist's intent in
    mind. Stop for ambiguous destructive choices. Check `cm.api.conflicts()`.
-   Apply intended changes with Merge. In 0.6.1 `cm.api.merge()` invokes
+   Apply intended changes with Merge. In 0.11.0 `cm.api.merge()` invokes
    `sync.after_merge()` and can mark automatically. Inspect the resulting stamp.
 3. Only use Mark Merged (`cm.sync.mark_merged()`) if the incoming revision
    has been fully accounted for, including deliberate local wins, no conflicts
-   remain and `cm.sync.can_mark_merged()` is true. Eligibility alone cannot
+   remain and `cm.sync.can_mark_merged()` is true. When all compared data already
+   matches, use `cm.sync.mark_merged(match=True)`. Read the returned message, since
+   a refusal is returned as text and does not raise. Eligibility alone cannot
    decide intent. Repeat Pull and review for remaining heads. Recheck status.
 4. With explicit source publication authorization, Push via the add-on
    (`cm.sync.push()` for a stamped file). It stamps, saves and publishes.
@@ -139,7 +149,7 @@ For managed releases use the verified post-Push digest above. Bundle validation
 alone never proves sync or authorizes publication. Use the project's exporter
 and optimizer when requested, without re-saving. Check for implicit saves or
 uploads before running scripts. For Texture Sets v1 bundles use
-Python 3.11+ and the trusted installed Texture Sets 0.8.0 validator.
+Python 3.11+ and the trusted installed Texture Sets 0.9.0 validator.
 
 ```sh
 python3 -B "$CHECK" "$TS_DIR/manifest.py" "$SOURCE" "$SHA256" "$MANIFEST" "$OPTIMIZED"
