@@ -2,8 +2,7 @@
 name: joyco-blender
 description: >
   Inspect, edit, bake, sync, export or publish JOYCO Blender scenes through
-  Blender MCP, background bpy or the JOYCO terminal commands (blend-diff,
-  blend-merge, blend-sync, texture-sets, texel, bezier-export). Use for
+  Blender MCP, background bpy or the JOYCO add-ons' terminal commands. Use for
   .blend files, generated meshes, material finishes, local JOYCO Texture Sets and color codes, texture rebakes,
   shared UV atlases, lightmap contributors, baked GLBs and packed maps, Compare & Merge,
   Texel Coverage, GLB provenance and runtime fixes for authored assets.
@@ -30,8 +29,8 @@ metadata:
    geometry, UVs, materials, baking and runtime bindings. Blender owns static
    geometry, finishes and authoring parameters. Runtime owns interaction,
    audio and dynamic shader logic. For saved files, prefer the tested
-   [terminal commands](./cli.md) over custom scripts and run `--help` to
-   discover them. For Texture Sets, run the discovery snippet in
+   [terminal commands](./scene.md#use-the-terminal-commands) over custom scripts.
+   Discover them with `--help`. For Texture Sets, run the discovery snippet in
    [scene.md](./scene.md) and follow the installed `ts.agent_guide()`.
 3. On both routes, [prove reproducibility](./scene.md#prove-reproducibility)
    of generated outputs and custom bakes from internal Blender Texts (Register

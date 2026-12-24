@@ -24,7 +24,7 @@ The optional [check.py](./scripts/check.py) function `workflow(bpy.data, upstrea
 takes True for configured, False for confirmed absent or None for unknown.
 An installed add-on alone says nothing about the project's upstream.
 
-For saved files, first check whether a [terminal command](./cli.md) covers the
+For saved files, first check whether a [terminal command](#use-the-terminal-commands) covers the
 task. For other inspections or isolated generation, use a separate
 process with the project's Blender build and a reviewed script, for example
 
@@ -37,6 +37,25 @@ operators, check polls and results, and restore mode, selection, visibility,
 frame, render settings and active UVs after temporary changes. Keep experiments
 in scratch outputs and preserve relative dependencies. Never save a stale
 background session over a live file. Protect dirty work before any reload.
+
+## Use the terminal commands
+
+JOYCO's Blender add-ons have tested commands for saved files. They live in the
+private [scripts repository](https://github.com/joyco-studio/scripts/tree/main/blender),
+not in the installed extensions. Use a checkout that suits the project's add-on
+versions and record its commit. Without access, use the installed add-on and say so.
+
+Discover everything from that checkout. Its `blender/CLI.md` lists the commands,
+workflows and exit codes. Run `--help` on a command and its subcommands before
+using it. Never rely on remembered flags or copy them into skills or project docs.
+
+- Set `BLENDER` to the project's build so saving never changes versions.
+- Commands see saved files only. Never save in place over a file open in Blender.
+  Prefer a new output file and review changes before applying them.
+- Review internal Texts before allowing any command to run them.
+- Pushing publishes. It needs explicit authorization for the target, and the
+  [managed checks](./release.md#inspect-managed-sources-before-editing-or-publishing)
+  still apply. Never print credentials.
 
 ## Inspect Texture Sets before material, bake or bundle work
 

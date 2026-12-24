@@ -37,7 +37,7 @@ harnesses, or for static copies of fast-changing package documentation.
 | [a11y-audit](skills/a11y-audit/SKILL.md) | Audit a site for accessibility and launch readiness (reduced motion, keyboard, focus, skip link, contrast, responsive, valid HTML). Covers what axe misses on WebGL sites (contrast over canvas and glass, canvas-only focus) and marks every finding as fix, design call, or false positive. User-invocable as `/a11y-audit`. |
 | [reduced-motion](skills/reduced-motion/SKILL.md) | Decide what changes under `prefers-reduced-motion` and implement it without gutting the site: make the reduced case feel calmer by choosing, by feel, to remove, make instant, speed up, ease more, or keep each motion; wire it through one live motion module; gate WebGL and canvas copies too; keep smooth scroll. Pairs with the lint rules in `joyco-studio/rules`. |
 | [three-best-practices](skills/three-best-practices/SKILL.md) | Build, review, debug, and optimize production Three.js experiences across scene architecture, render loops, assets, shaders, DOM coordination, GPU lifecycle, and performance. The skill discovers its detailed guidance dynamically from `rules/`. |
-| [joyco-blender](skills/joyco-blender/SKILL.md) | Reproduce generated geometry and custom bakes, recover inputs from verified history, and validate Texture Sets and bundles locally or with Compare & Merge. Points agents to the tested terminal commands for every JOYCO Blender add-on. |
+| [joyco-blender](skills/joyco-blender/SKILL.md) | Reproduce generated geometry and custom bakes, recover inputs from verified history, and validate Texture Sets and bundles locally or with Compare & Merge. |
 
 ## Blender adoption
 
